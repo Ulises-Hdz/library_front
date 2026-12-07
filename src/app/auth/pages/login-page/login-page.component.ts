@@ -1,5 +1,5 @@
 import { FormBuilder, ReactiveFormsModule, Validators} from '@angular/forms'
-import { Component, inject } from '@angular/core';
+import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { finalize } from 'rxjs';
 import { AuthService } from '../../services/auth.service';
@@ -11,11 +11,16 @@ import { AuthService } from '../../services/auth.service';
 export class LoginPageComponent  {
 
   fb = inject(FormBuilder);
-  hasError = false;
-  isPosting = false;
+  errorMessage = signal('');
+  isPosting = signal(false);
   router = inject(Router);
 
   authService = inject(AuthService);
+  private errorTimer?: ReturnType<typeof setTimeout>;
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => clearTimeout(this.errorTimer));
+  }
 
   loginForm = this.fb.group({
     email: ['', [Validators.required, Validators.email]],
@@ -24,27 +29,30 @@ export class LoginPageComponent  {
 
   onSubmit() {
     if( this.loginForm.invalid ) {
-      this.showError();
+      this.showError('Por favor revise la información ingresada.');
       return;
     }
     const {email = '' , password = ''} = this.loginForm.value;
 
-    this.isPosting = true;
+    clearTimeout(this.errorTimer);
+    this.errorMessage.set('');
+    this.isPosting.set(true);
     this.authService
     .login(email!, password!)
-    .pipe(finalize(() => (this.isPosting = false)))
+    .pipe(finalize(() => this.isPosting.set(false)))
     .subscribe((isAuthenticated) => {
       if (isAuthenticated) {
         this.router.navigateByUrl('/home')
         return;
       }
 
-      this.showError();
+      this.showError(this.authService.authError() || 'Por favor revise la información ingresada.');
     })
   }
 
-  private showError() {
-    this.hasError = true;
-    setTimeout(() => (this.hasError = false), 4000);
+  private showError(message: string) {
+    clearTimeout(this.errorTimer);
+    this.errorMessage.set(message);
+    this.errorTimer = setTimeout(() => this.errorMessage.set(''), 4000);
   }
 }
